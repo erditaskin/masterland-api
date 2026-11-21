@@ -81,6 +81,10 @@ export const saveSchema = z
           .passthrough(),
       )
       .optional(),
+    energyPurchases: z
+      .object({ day: natural, smallUsed: natural.max(4) })
+      .optional(),
+    appStoreCreditTotal: natural.optional(),
     transactions: z.array(z.string()).max(100000).optional(),
   })
   .passthrough()

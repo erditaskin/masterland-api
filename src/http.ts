@@ -20,6 +20,7 @@ import { type Config } from "./config.js";
 import { ApiError, errors, uuid } from "./core.js";
 import { registerAuth } from "./auth/routes.js";
 import { registerCloud } from "./cloud.js";
+import { registerPurchases } from "./purchases/routes.js";
 import { registerRewards } from "./rewards/routes.js";
 import { registerDeletion } from "./deletion.js";
 
@@ -167,6 +168,7 @@ export const buildApp = async (
   registerAuth(app);
   registerCloud(app);
   registerRewards(app);
+  registerPurchases(app);
   registerDeletion(app);
   await app.ready();
   return app;

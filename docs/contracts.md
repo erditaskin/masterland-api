@@ -50,3 +50,9 @@ Misafir ve kayıtlı oturum açma istekleri ile `GET /v1/auth/me` varsa `x-maste
 Hata zarfı `{ error: { code, requestId } }`. Route input/output şemaları,120/dakika genel ve10/dakika auth sınırı,1MB body, tek proxy hop'u, helmet/CORS ve no-store uygulanır. Query, provider cevabı ve DB query parametreleri loglanmaz. DML rolü schema değiştiremez. Secret mobil pakete girmez.
 
 Supabase veri/UID taşıması, MongoDB, e-posta servisi, multiplayer, yeni içerik, canlı IAP ve yeni Sentry kurulumu kapsam dışıdır.
+
+## Satın alma hazırlığı
+
+`GET /v1/purchases` kayıtlı oturumun işlem geçmişini, seçili Apple ortamında ve en yeni 100 kayıtla sınırlı döndürür. `POST /v1/purchases/verify` Apple JWS verisini yapılandırılan kök sertifikayla doğrular. İmzalı hesap belirteci kayıtlı oturum sahibine eşit olmalıdır. Ortam ve işlem kimliği benzersizdir. `accepted`, işlemin doğrulanıp bekleyen geçmişe kaydedildiği anlamına gelir. Elmas teslimi veya StoreKit işlemini kapatma onayı değildir. `POST /v1/purchases/settle` doğrulanmış işlemi bulut revizyonuyla karşılaştırır ve krediyle işlem kaydını tek PostgreSQL transaction içinde günceller. Tekrar istek aynı işlemi ikinci kez kredilemez. İstemci yalnız kalıcı teslimden sonra StoreKit işlemini bitirir. Bulut yazımları sunucunun birikimli satın alma kredi alanını değiştiremez.
+
+`GET /v1/purchases/status` o ortamda kapı açıksa ve doğrulayıcı yüklenebiliyorsa Apple ortamını döndürür. Sunucu kapısı `APP_STORE_PURCHASE_SETTLEMENT_ENABLED`, mobil derleme kapısı `EXPO_PUBLIC_APP_STORE_PURCHASES_ENABLED` varsayılan olarak kapalıdır. TestFlight kabulü ayrı test API'sinde Sandbox, mağaza derlemesi canlı API'de Production kullanır. Apple bildirimleriyle iade ve gerçek cihaz Sandbox kabulü canlı etkinleştirmeden önce tamamlanmalıdır.

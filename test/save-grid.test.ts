@@ -97,3 +97,18 @@ test("cloud saves accept progress across the newer three cities", () => {
   });
   assert.equal(result.success, true);
 });
+
+test("cloud save retains the account energy exchange counter", () => {
+  const energyPurchases = { day: 20778, smallUsed: 4 };
+  assert.deepEqual(
+    saveSchema.parse({ ...fixture(63), energyPurchases }).energyPurchases,
+    energyPurchases,
+  );
+  assert.equal(
+    saveSchema.safeParse({
+      ...fixture(63),
+      energyPurchases: { ...energyPurchases, smallUsed: 5 },
+    }).success,
+    false,
+  );
+});

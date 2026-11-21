@@ -1,4 +1,5 @@
 import { after, beforeEach, afterEach, test } from "node:test";
+import { Environment } from "@apple/app-store-server-library";
 import assert from "node:assert/strict";
 import { randomUUID, generateKeyPairSync, sign } from "node:crypto";
 import { parseConfig } from "../src/config.js";
@@ -8,6 +9,7 @@ import { sessionSchema } from "../src/sessions.js";
 import { signInIdentity } from "../src/auth/service.js";
 import { hash, challenge } from "../src/core.js";
 import { saveSchema } from "../src/game/save.js";
+import { settlePurchase } from "../src/purchases/settlement.js";
 import { recordReward } from "../src/rewards/service.js";
 
 const config = parseConfig({
@@ -838,4 +840,51 @@ test("cancelled ads release reservations without paying or losing late signed re
   });
   assert.equal(receipt.json().kind, "redeemed");
   assert.equal(receipt.json().payload.stamina, 125);
+});
+
+test("paid purchases default off and a verified transaction settles once for its owner", async () => {
+  assert.deepEqual((await app.inject("/v1/purchases/status")).json(), {
+    environment: null,
+  });
+  const login = await db.begin((tx) =>
+    signInIdentity(
+      tx,
+      config,
+      {
+        provider: "google",
+        subject: randomUUID(),
+        email: null,
+        fullName: null,
+      },
+      null,
+      false,
+    ),
+  );
+  const owner = login.user.id;
+  owners.add(owner);
+  const other = await guest();
+  const transactionID = Date.now().toString();
+  await db`insert into app_store_purchases
+    (environment, transaction_id, user_id, product_id, gems, purchased_at)
+    values ('Sandbox', ${transactionID}, ${owner}, 'com.erditaskin.masterland.gems100', 100, now())`;
+  try {
+    assert.equal((await write(login)).statusCode, 200);
+    const settle = (id = owner, revision = 1) =>
+      db.begin((tx) =>
+        settlePurchase(tx, id, Environment.SANDBOX, transactionID, revision),
+      );
+    await assert.rejects(settle(other.user.id));
+    assert.deepEqual(await settle(owner, 0), { kind: "conflict", revision: 1 });
+    const [first, retry] = await Promise.all([settle(), settle()]);
+    assert.equal(first.kind, "credited");
+    assert.deepEqual(first, retry);
+    if (first.kind === "credited") {
+      assert.equal(first.revision, 2);
+      assert.equal(first.payload.gems, 100);
+      assert.equal(first.payload.appStoreCreditTotal, 100);
+    }
+    assert.equal((await write(login, 2)).statusCode, 409);
+  } finally {
+    await db`delete from app_store_purchases where environment='Sandbox' and transaction_id=${transactionID}`;
+  }
 });

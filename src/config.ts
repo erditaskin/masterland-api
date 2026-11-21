@@ -31,6 +31,11 @@ const schema = z.object({
   APPLE_TEAM_ID: z.string().default("F3F723W4SF"),
   APPLE_KEY_ID: z.string().default(""),
   APPLE_PRIVATE_KEY_PATH: z.string().default(""),
+  APP_STORE_PURCHASE_ENVIRONMENT: z
+    .enum(["Sandbox", "Production"])
+    .default("Sandbox"),
+  APP_STORE_PURCHASE_SETTLEMENT_ENABLED: flag,
+  APP_STORE_PURCHASE_ROOT_PATH: z.string().default(""),
   ADMOB_SSV_ENABLED: flag,
   ADMOB_REWARDED_UNIT_ID: z
     .string()

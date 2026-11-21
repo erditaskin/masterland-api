@@ -21,8 +21,13 @@ export const writeSave = async (
   expected: number,
   requestID: string,
   save: Save,
+  appStoreGrant = 0,
 ) => {
-  const fingerprint = hash(canonical({ expected, save }));
+  const fingerprint = hash(
+    canonical(
+      appStoreGrant ? { expected, save, appStoreGrant } : { expected, save },
+    ),
+  );
   const [receipt] =
     await tx`select revision, fingerprint from game_save_receipts where user_id=${owner} and request_id=${requestID}`;
   if (receipt) {
@@ -31,9 +36,16 @@ export const writeSave = async (
     return { kind: "saved" as const, revision: Number(receipt.revision) };
   }
   const [current] =
-    await tx`select revision from game_saves where user_id=${owner}`;
+    await tx`select revision, payload->'appStoreCreditTotal' as credit_total from game_saves where user_id=${owner}`;
   const revision = Number(current?.revision ?? 0);
   if (revision !== expected) return { kind: "conflict" as const, revision };
+  const creditTotal = z
+    .number()
+    .int()
+    .nonnegative()
+    .parse(current?.credit_total ?? 0);
+  if ((save.appStoreCreditTotal ?? 0) !== creditTotal + appStoreGrant)
+    throw new ApiError("conflict");
   await tx`insert into game_save_history (user_id, revision, payload) select user_id, revision, payload from game_saves where user_id=${owner}`;
   await tx`insert into game_saves (user_id,revision,payload) values (${owner},${revision + 1},${tx.json(z.json().parse(save))})
     on conflict (user_id) do update set revision=excluded.revision,payload=excluded.payload,updated_at=now()`;

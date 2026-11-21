@@ -191,3 +191,32 @@ export const deletions = pgTable("account_deletions", {
   appleRevokedAt: timestamp("apple_revoked_at", { withTimezone: true }),
   createdAt: date("created_at"),
 });
+
+export const appStorePurchases = pgTable(
+  "app_store_purchases",
+  {
+    environment: text("environment").notNull(),
+    transactionID: text("transaction_id").notNull(),
+    userID: uuid("user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    productID: text("product_id").notNull(),
+    gems: integer("gems").notNull(),
+    purchasedAt: timestamp("purchased_at", { withTimezone: true }).notNull(),
+    creditedAt: timestamp("credited_at", { withTimezone: true }),
+    refundedAt: timestamp("refunded_at", { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.environment, t.transactionID] }),
+    index("app_store_purchases_owner_date").on(
+      t.userID,
+      t.environment,
+      t.purchasedAt,
+    ),
+    check(
+      "app_store_purchase_environment",
+      sql`${t.environment} in ('Sandbox', 'Production')`,
+    ),
+    check("app_store_purchase_gems", sql`${t.gems} in (100, 250, 600, 1500)`),
+  ],
+);
