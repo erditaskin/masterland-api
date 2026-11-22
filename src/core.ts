@@ -22,6 +22,7 @@ const statuses = {
   validation: 422,
   not_found: 404,
   conflict: 409,
+  generation_mismatch: 409,
   idempotency_mismatch: 409,
   reauthentication_required: 403,
   disabled: 503,

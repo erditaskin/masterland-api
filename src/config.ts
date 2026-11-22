@@ -12,6 +12,12 @@ const schema = z.object({
   API_URL: httpsOrigin.default("http://127.0.0.1:4200"),
   SITE_ORIGIN: httpsOrigin.default("https://masterland.app"),
   DATABASE_URL: z.string().url(),
+  PROGRESS_GENERATION: z.coerce
+    .number()
+    .int()
+    .nonnegative()
+    .max(2147483647)
+    .default(0),
   DB_POOL_MAX: z.coerce.number().int().min(1).max(10).default(3),
   LOG_LEVEL: z
     .enum(["silent", "error", "warn", "info", "debug"])

@@ -888,3 +888,46 @@ test("paid purchases default off and a verified transaction settles once for its
     await db`delete from app_store_purchases where environment='Sandbox' and transaction_id=${transactionID}`;
   }
 });
+
+test("bootstrap publishes the current generation and rejects stale login or save writes", async () => {
+  const gated = await buildApp({ ...config, PROGRESS_GENERATION: 2 }, db);
+  try {
+    const bootstrap = await gated.inject("/v1/bootstrap");
+    assert.deepEqual(bootstrap.json(), { progress_generation: 2 });
+    assert.equal(bootstrap.headers["cache-control"], "no-store");
+    const payload = { request_id: randomUUID() };
+    const signup = (generation?: string) =>
+      gated.inject({
+        method: "POST",
+        url: "/v1/auth/guest",
+        payload,
+        headers: generation
+          ? { "x-masterland-progress-generation": generation }
+          : {},
+      });
+    assert.equal((await signup()).statusCode, 409);
+    assert.equal((await signup("1")).statusCode, 409);
+    const response = await signup("2");
+    assert.equal(response.statusCode, 200);
+    const login = sessionSchema.parse(response.json());
+    owners.add(login.user.id);
+    const save = (generation: string) =>
+      gated.inject({
+        method: "PUT",
+        url: "/v1/save",
+        payload: {
+          expected_revision: 0,
+          request_id: randomUUID(),
+          save_payload: fixture(),
+        },
+        headers: {
+          ...headers(login),
+          "x-masterland-progress-generation": generation,
+        },
+      });
+    assert.equal((await save("1")).statusCode, 409);
+    assert.equal((await save("2")).statusCode, 200);
+  } finally {
+    await gated.close();
+  }
+});

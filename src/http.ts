@@ -123,6 +123,7 @@ export const buildApp = async (
       "content-type",
       "authorization",
       "x-masterland-owner",
+      "x-masterland-progress-generation",
       "x-masterland-device-id",
       "x-masterland-device-os",
     ],
@@ -165,6 +166,35 @@ export const buildApp = async (
       };
     },
   );
+  app.get(
+    "/v1/bootstrap",
+    {
+      schema: {
+        response: {
+          200: z.object({
+            progress_generation: z.number().int().nonnegative(),
+          }),
+        },
+      },
+    },
+    async (_request, reply) => {
+      reply.header("Cache-Control", "no-store");
+      return { progress_generation: config.PROGRESS_GENERATION };
+    },
+  );
+  app.addHook("preHandler", async (request) => {
+    const route = request.routeOptions.url;
+    if (config.PROGRESS_GENERATION === 0 || !route) return;
+    const mutatesAccount =
+      request.method === "POST" && route.startsWith("/v1/auth/");
+    const writesProgress = request.method === "PUT" && route === "/v1/save";
+    if (
+      (mutatesAccount || writesProgress) &&
+      request.headers["x-masterland-progress-generation"] !==
+        String(config.PROGRESS_GENERATION)
+    )
+      throw new ApiError("generation_mismatch");
+  });
   registerAuth(app);
   registerCloud(app);
   registerRewards(app);
