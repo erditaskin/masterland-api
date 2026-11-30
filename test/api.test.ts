@@ -406,6 +406,71 @@ test("SSV duplicates and simultaneous redemption pay energy once", async () => {
     125,
   );
 });
+test("device delivery verifies both reward types without a cloud record", async () => {
+  const login = await guest();
+  const anotherLogin = await guest();
+  const deviceHeaders = {
+    ...headers(login),
+    "x-masterland-device-id": randomUUID(),
+    "x-masterland-device-os": "ios",
+  };
+  const otherDevice = {
+    ...deviceHeaders,
+    "x-masterland-device-id": randomUUID(),
+  };
+  for (const kind of ["energy", "producer"] as const) {
+    const target =
+      kind === "producer"
+        ? { city_id: "city1", producer_id: "producer1" }
+        : undefined;
+    const prepared = await app.inject({
+      method: "POST",
+      url: "/v1/rewards/prepare",
+      headers: deviceHeaders,
+      payload: { request_id: randomUUID(), local_delivery: true, target },
+    });
+    assert.equal(prepared.statusCode, 200, prepared.body);
+    const id: string = prepared.json().intent_id;
+    const list = (requestHeaders = deviceHeaders) =>
+      app.inject({ url: "/v1/rewards/device", headers: requestHeaders });
+    const acknowledge = (requestHeaders = deviceHeaders) =>
+      app.inject({
+        method: "POST",
+        url: `/v1/rewards/device/${id}`,
+        headers: requestHeaders,
+      });
+    assert.deepEqual((await list()).json(), []);
+    assert.equal((await acknowledge()).json().redeemed, false);
+    assert.equal(await grant(login.user.id, id, kind), "granted");
+    assert.equal((await acknowledge(otherDevice)).json().redeemed, false);
+    assert.deepEqual((await list(otherDevice)).json(), []);
+    assert.deepEqual(
+      (await list({ ...deviceHeaders, ...headers(anotherLogin) })).json(),
+      [],
+    );
+    const legacy = await app.inject({
+      method: "POST",
+      url: "/v1/rewards/redeem",
+      headers: headers(login),
+      payload: { intent_id: id, expected_revision: 0, save_payload: fixture() },
+    });
+    assert.equal(legacy.json().kind, "pending");
+    assert.deepEqual((await list()).json(), [
+      {
+        intent_id: id,
+        amount: kind === "energy" ? 25 : 1,
+        city_id: target?.city_id ?? null,
+        producer_id: target?.producer_id ?? null,
+      },
+    ]);
+    assert.equal((await acknowledge()).json().redeemed, true);
+    assert.equal((await acknowledge()).json().redeemed, true);
+    assert.deepEqual((await list()).json(), []);
+  }
+  const [record] =
+    await db`select revision from game_saves where user_id=${login.user.id}`;
+  assert.equal(record, undefined);
+});
 test("CAS conflict and invalid reward snapshot do not consume verified entitlement", async () => {
   const login = await guest();
   await write(login);

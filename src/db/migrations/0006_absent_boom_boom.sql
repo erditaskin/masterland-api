@@ -1,0 +1,1 @@
+ALTER TABLE "ad_intents" ADD COLUMN "delivery_device_id" uuid;

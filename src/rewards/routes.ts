@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { App } from "../http.js";
 import { ApiError, errors } from "../core.js";
 import { saveSchema } from "../game/save.js";
-import { requireSession } from "../sessions.js";
+import { readDevice, requireSession } from "../sessions.js";
 import {
   prepareAd,
   cancelAd,
@@ -37,6 +37,14 @@ const redemption = z.discriminatedUnion("kind", [
     payload: saveSchema,
   }),
 ]);
+const deviceRewards = z.array(
+  z.object({
+    intent_id: z.uuid(),
+    amount: z.union([z.literal(1), z.literal(25)]),
+    city_id: z.string().nullable(),
+    producer_id: z.string().nullable(),
+  }),
+);
 let cached: {
   until: number;
   fetchedAt: number;
@@ -85,7 +93,9 @@ export const registerRewards = (app: App) => {
     async (request) => {
       if (!app.config.ADMOB_SSV_ENABLED) throw new ApiError("disabled");
       const session = await requireSession(app, request);
-      return app.db.begin(async (tx) => prepareAd(tx, session, request.body));
+      return app.db.begin(async (tx) =>
+        prepareAd(tx, session, request.body, readDevice(request)?.id),
+      );
     },
   );
   app.post(
@@ -149,8 +159,50 @@ export const registerRewards = (app: App) => {
     async (request) => {
       const session = await requireSession(app, request);
       const rows =
-        await app.db`select intent_id from ad_rewards where user_id=${session.userID} and redeemed_at is null order by granted_at limit 100`;
+        await app.db`select r.intent_id from ad_rewards r join ad_intents i on i.id=r.intent_id where r.user_id=${session.userID} and r.redeemed_at is null and i.delivery_device_id is null order by r.granted_at limit 100`;
       return rows.map((r) => ({ intent_id: String(r.intent_id) }));
+    },
+  );
+  app.get(
+    "/v1/rewards/device",
+    {
+      schema: {
+        response: {
+          200: deviceRewards,
+          ...errors,
+        },
+      },
+    },
+    async (request) => {
+      const session = await requireSession(app, request);
+      const device = readDevice(request);
+      if (!device) throw new ApiError("validation");
+      const rows =
+        await app.db`select r.intent_id, r.amount, i.city_id, i.producer_id
+        from ad_rewards r join ad_intents i on i.id=r.intent_id
+        where r.user_id=${session.userID} and i.delivery_device_id=${device.id}
+          and r.redeemed_at is null order by r.granted_at limit 100`;
+      return deviceRewards.parse(rows);
+    },
+  );
+  app.post(
+    "/v1/rewards/device/:intentID",
+    {
+      schema: {
+        params: z.object({ intentID: z.uuid() }),
+        response: { 200: z.object({ redeemed: z.boolean() }), ...errors },
+      },
+    },
+    async (request) => {
+      const session = await requireSession(app, request);
+      const device = readDevice(request);
+      if (!device) throw new ApiError("validation");
+      const rows =
+        await app.db`update ad_rewards r set redeemed_at=coalesce(r.redeemed_at,now())
+        from ad_intents i where i.id=r.intent_id and r.intent_id=${request.params.intentID}
+          and r.user_id=${session.userID} and i.delivery_device_id=${device.id}
+        returning r.intent_id`;
+      return { redeemed: rows.length > 0 };
     },
   );
   app.get(

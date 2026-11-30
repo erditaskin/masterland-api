@@ -9,21 +9,28 @@ export const targetSchema = z
   .object({ city_id: z.string(), producer_id: z.string() })
   .strict();
 export const prepareSchema = z
-  .object({ request_id: z.uuid(), target: targetSchema.optional() })
+  .object({
+    request_id: z.uuid(),
+    target: targetSchema.optional(),
+    local_delivery: z.literal(true).optional(),
+  })
   .strict();
 export const prepareAd = async (
   tx: Executor,
   session: Session,
   input: z.infer<typeof prepareSchema>,
+  deviceID?: string,
 ) => {
   await ownerLock(tx, session.userID);
+  if (input.local_delivery && !deviceID) throw new ApiError("validation");
+  const deliveryDevice = input.local_delivery ? deviceID! : null;
   const kind = input.target ? "producer" : "energy";
   if (
     input.target &&
     producerCities.get(input.target.producer_id) !== input.target.city_id
   )
     throw new ApiError("validation");
-  if (input.target) {
+  if (input.target && !deliveryDevice) {
     const [current] =
       await tx`select payload from game_saves where user_id=${session.userID}`;
     const save = saveSchema.safeParse(current?.payload);
@@ -43,6 +50,7 @@ export const prepareAd = async (
   if (previous) {
     if (
       previous.session_id !== session.id ||
+      previous.delivery_device_id !== deliveryDevice ||
       previous.reward_kind !== kind ||
       previous.city_id !== (input.target?.city_id ?? null) ||
       previous.producer_id !== (input.target?.producer_id ?? null)
@@ -70,8 +78,8 @@ export const prepareAd = async (
   if (used + Number(reserved?.count ?? 0) >= 4)
     return { kind: "daily_limit" as const, used: 4 as const };
   const [row] =
-    await tx`insert into ad_intents (user_id,session_id,request_id,reward_kind,city_id,producer_id,expires_at)
-    values (${session.userID},${session.id},${input.request_id},${kind},${input.target?.city_id ?? null},${input.target?.producer_id ?? null},now()+interval '15 minutes') returning id`;
+    await tx`insert into ad_intents (user_id,session_id,request_id,reward_kind,city_id,producer_id,delivery_device_id,expires_at)
+    values (${session.userID},${session.id},${input.request_id},${kind},${input.target?.city_id ?? null},${input.target?.producer_id ?? null},${deliveryDevice},now()+interval '15 minutes') returning id`;
   if (!row) throw new ApiError("internal");
   return {
     kind: "ready" as const,
@@ -117,7 +125,7 @@ export const redeemReward = async (
 ) => {
   await ownerLock(tx, owner);
   const [reward] =
-    await tx`select r.*, i.reward_kind,i.city_id,i.producer_id from ad_rewards r join ad_intents i on i.id=r.intent_id where r.intent_id=${intentID} and r.user_id=${owner}`;
+    await tx`select r.*, i.reward_kind,i.city_id,i.producer_id from ad_rewards r join ad_intents i on i.id=r.intent_id where r.intent_id=${intentID} and r.user_id=${owner} and i.delivery_device_id is null`;
   if (!reward) return { kind: "pending" as const };
   if (reward.redeemed_at)
     return {

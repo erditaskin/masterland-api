@@ -152,6 +152,7 @@ export const adIntents = pgTable(
       .references(() => sessions.id, { onDelete: "cascade" }),
     requestID: uuid("request_id").notNull(),
     rewardKind: text("reward_kind").notNull(),
+    deliveryDeviceID: uuid("delivery_device_id"),
     cityID: text("city_id"),
     producerID: text("producer_id"),
     createdAt: date("created_at"),
