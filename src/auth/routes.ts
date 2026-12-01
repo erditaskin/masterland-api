@@ -27,6 +27,7 @@ import {
   nativeNonce,
   providerAuthorization,
 } from "./providers.js";
+import { ensureRankingProfile } from "../ranking.js";
 import { signInIdentity } from "./service.js";
 
 const provider = z.enum(["google", "facebook"]);
@@ -50,8 +51,16 @@ export const registerAuth = (app: App) => {
           issueSession(tx, session.userID, app.config, device),
         );
       return app.db.begin(async (tx) => {
-        const [user] = await tx`insert into users default values returning id`;
-        if (!user) throw new ApiError("internal");
+        const guestRequest = hash(request.body.request_id);
+        await tx`select pg_advisory_xact_lock(hashtextextended(${guestRequest}, 3))`;
+        const [found] = await tx`select id from users where guest_request_hash=${guestRequest}`;
+        if (found) await ownerLock(tx, String(found.id));
+        const [user] = found
+          ? await tx`select id from users where id=${String(found.id)} and guest_request_hash=${guestRequest}
+              and kind='guest' and status='active' and not deleted`
+          : await tx`insert into users (guest_request_hash) values (${guestRequest}) returning id`;
+        if (!user) throw new ApiError("conflict");
+        await ensureRankingProfile(tx, String(user.id), request.headers["accept-language"]);
         return issueSession(tx, String(user.id), app.config, device);
       });
     },
@@ -62,10 +71,10 @@ export const registerAuth = (app: App) => {
     async (request) => {
       const device = readDevice(request);
       const { userID } = await requireSession(app, request);
-      if (!device) return userView(app.db, userID);
       return app.db.begin(async (tx) => {
         await ownerLock(tx, userID);
         await recordDevice(tx, userID, device);
+        await ensureRankingProfile(tx, userID, request.headers["accept-language"]);
         return userView(tx, userID);
       });
     },

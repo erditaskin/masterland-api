@@ -83,7 +83,8 @@ export const registerDeletion = (app: App) => {
         await tx`delete from game_save_receipts where user_id=${session.userID}`;
         await tx`delete from game_save_history where user_id=${session.userID}`;
         await tx`delete from game_saves where user_id=${session.userID}`;
-        await tx`update users set deleted=true,status='deleting',email=null,provider_email=null,full_name=null where id=${session.userID}`;
+        await tx`delete from ranking_profiles where user_id=${session.userID}`;
+        await tx`update users set deleted=true,status='deleting',email=null,provider_email=null,full_name=null,guest_request_hash=null where id=${session.userID}`;
       });
       return {
         request_id: body.request_id,

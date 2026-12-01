@@ -64,3 +64,11 @@ Supabase veri/UID taşıması, MongoDB, e-posta servisi, multiplayer, yeni içer
 Canlı sıfırlama için önce yeni istemcinin yeni nesille boş test ortamında oturum açıp oyun kaydettiği doğrulanır. Canlı geçiş sırasında yazımlar bakım modunda durdurulur, veritabanı yedeklenir ve kullanıcı verileri tek işlemde temizlenir. Uygulama içi satın alma işlem anahtarları saklanır. Bakıma son vermeden önce yeni nesille yapılan doğrulamalar eski istemcinin kayıt gönderemediğini ve yeni cihazın temiz ilerleme yazabildiğini gösterir.
 
 Yeni mobil sürümler `prepare` isteğinde `local_delivery: true` gönderir. İmzalı ödüller, yetkili oturum ve reklamı hazırlayan cihazla eşleşen `GET /v1/rewards/device` isteğiyle alınır. Mobil istemci ödülü ve işlem kimliğini aynı yerel kayıtta sakladıktan sonra `POST /v1/rewards/device/:intentID` ile teslimi onaylar. Onay tekrarlanabilir. Bu yol bulut kaydını okumaz veya yazmaz. Eski istemciler önceki revizyon tabanlı sözleşmeyi kullanır.
+
+### Sıralama
+
+`GET /v1/ranking?page=0` oturum sahibinin sırasını ve en fazla 50 herkese açık profil döndürür. `near=me` oyuncunun bulunduğu sayfayı seçer. Puan eşitliğinde önce oluşturulan profil öne geçer. Yanıt hesap UUID'si, e-posta veya cihaz bilgisi içermez.
+
+`PUT /v1/ranking/profile` aynı oturuma ait görünen adı ve 0–8 arası avatar seçimini günceller. Kullanıcı adları normalleştirilir ve veritabanında benzersizdir. Otomatik adlar ilk profil isteğinin Accept-Language tercihinden türetilir. Eski profiller ilk doğrulanmış oturum veya sıralama isteğinde eklenir.
+
+Puanlar kabul edilmiş bulut kaydından hesaplanır. Sipariş kümülatifleri dörtte bir puan birimindedir. Genel seviye başına 100 ve açılan ek şehir başına 320 puan yerel denge değerleridir. Eski kayıtlar sipariş geçmişi olmadan da okunur. Bu sözleşme çevrimdışı istemcinin gerçekleştirdiği her eylemi sunucuda yeniden yürütmez.

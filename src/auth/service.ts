@@ -47,7 +47,7 @@ export const signInIdentity = async (
       await tx`select kind from users where id=${previous.userID}`;
     if (guest?.kind !== "guest") throw new ApiError("conflict");
     owner = previous.userID;
-    await tx`update users set kind='registered',email=${email},provider_email=${identity.email},full_name=${identity.fullName} where id=${owner}`;
+    await tx`update users set kind='registered',guest_request_hash=null,email=${email},provider_email=${identity.email},full_name=${identity.fullName} where id=${owner}`;
     await tx`insert into identities (provider,subject,user_id) values (${identity.provider},${identity.subject},${owner})`;
     // Guest credentials must not retain registered-account authority after an upgrade.
     await tx`update sessions set revoked_at=now() where user_id=${owner} and revoked_at is null`;

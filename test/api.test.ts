@@ -996,3 +996,39 @@ test("bootstrap publishes the current generation and rejects stale login or save
     await gated.close();
   }
 });
+
+test("leaderboard uses stable localized guest identities and unique public profiles", async () => {
+  const requestID = randomUUID();
+  const create = async (id: string, language: string) => {
+    const response = await app.inject({
+      method: "POST", url: "/v1/auth/guest", headers: { "accept-language": language },
+      payload: { request_id: id },
+    });
+    assert.equal(response.statusCode, 200, response.body);
+    const login = sessionSchema.parse(response.json());
+    owners.add(login.user.id);
+    return login;
+  };
+  const player = await create(requestID, "tr-TR,en;q=0.5");
+  const replay = await create(requestID, "en");
+  const other = await create(randomUUID(), "en-US");
+  assert.equal(replay.user.id, player.user.id);
+  const ranking = (login: Login, query = "") =>
+    app.inject({ url: "/v1/ranking" + query, headers: headers(login) });
+  assert.match((await ranking(player)).json().me.name, /^Oyuncu\d+$/);
+  assert.match((await ranking(other)).json().me.name, /^Player\d+$/);
+  const edit = (login: Login, name: string, avatar: number) =>
+    app.inject({ method: "PUT", url: "/v1/ranking/profile", headers: headers(login), payload: { name, avatar } });
+  assert.equal((await edit(player, "KışUstası", 8)).statusCode, 200);
+  assert.equal((await edit(other, "KIŞUSTASI", 0)).statusCode, 409);
+  const save = { ...fixture(), xp: 20, rankingOrders: { normal: 40, support: 3 } };
+  const receipt = randomUUID();
+  assert.equal((await write(player, 0, receipt, save)).statusCode, 200);
+  assert.equal((await write(player, 0, receipt, save)).statusCode, 200);
+  const board = (await ranking(player, "?near=me")).json();
+  assert.equal(board.me.avatar, 8);
+  assert.equal(board.me.name, "KışUstası");
+  assert.deepEqual(board.me.score, { normal: 10, support: 0.75, levels: 100, towns: 0, total: 110.75 });
+  assert.equal(board.players[0].id, board.me.id);
+  assert.equal("user_id" in board.me, false);
+});

@@ -18,6 +18,7 @@ import { z } from "zod";
 import type postgres from "postgres";
 import { type Config } from "./config.js";
 import { ApiError, errors, uuid } from "./core.js";
+import { registerRanking } from "./ranking.js";
 import { registerAuth } from "./auth/routes.js";
 import { registerCloud } from "./cloud.js";
 import { registerPurchases } from "./purchases/routes.js";
@@ -196,6 +197,7 @@ export const buildApp = async (
       throw new ApiError("generation_mismatch");
   });
   registerAuth(app);
+  registerRanking(app);
   registerCloud(app);
   registerRewards(app);
   registerPurchases(app);

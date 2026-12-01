@@ -6,6 +6,7 @@ import {
   timestamp,
   jsonb,
   integer,
+  serial,
   bigint,
   boolean,
   primaryKey,
@@ -26,6 +27,7 @@ export const users = pgTable(
     providerEmail: text("provider_email"),
     deleted: boolean("deleted").notNull().default(false),
     fullName: text("full_name"),
+    guestRequestHash: text("guest_request_hash").unique(),
     createdAt: date("created_at"),
   },
   (t) => [
@@ -34,6 +36,13 @@ export const users = pgTable(
     check("user_status", sql`${t.status} in ('active','deleting')`),
   ],
 );
+export const rankingProfiles = pgTable("ranking_profiles", {
+  userID: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  number: serial("number").notNull().unique(),
+  username: text("username"),
+  usernameKey: text("username_key").unique(),
+  avatar: integer("avatar").notNull().default(3),
+}, (t) => [check("ranking_avatar", sql`${t.avatar} between 0 and 8`)]);
 export const userDevices = pgTable(
   "user_devices",
   {
