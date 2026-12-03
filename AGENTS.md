@@ -12,3 +12,7 @@ Read `README.md` and `docs/contracts.md` before changing behavior. This API exte
 - Soruders is read-only reference. Never edit its services, data, DNS or secrets.
 - No secret values in logs, source, bundles, release artifacts or command arguments. OAuth/callback query strings are not logged.
 - Keep deployment versions and rollback evidence. Never claim device or provider acceptance based only on unit tests.
+
+## Geçici test veritabanı temizliği
+
+Test bitince göreve özel `masterland_test*` veritabanını ve varsa onu çalıştıran geçici konteyneri ve tek kullanımlık volume’ları tam adlarıyla kaldırın. Paylaşılan yerel geliştirme veritabanlarını ve canlı veriyi koruyun.
