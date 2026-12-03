@@ -9,16 +9,20 @@ import {
   prepareSchema,
   recordReward,
   redeemReward,
+  rewardUsage,
 } from "./service.js";
 import { verifyAdmobCallback, verifyAdmobSignature } from "./signature.js";
 
 const prepared = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("daily_limit"), used: z.literal(4) }),
+  z.object({
+    kind: z.literal("daily_limit"),
+    used: z.union([z.literal(2), z.literal(4)]),
+  }),
   z.object({
     kind: z.literal("ready"),
     intent_id: z.uuid(),
     used: z.number().int().min(0).max(3),
-    amount: z.union([z.literal(1), z.literal(25)]),
+    amount: z.union([z.literal(1), z.literal(25), z.literal(120)]),
   }),
 ]);
 const redemption = z.discriminatedUnion("kind", [
@@ -38,12 +42,22 @@ const redemption = z.discriminatedUnion("kind", [
   }),
 ]);
 const deviceRewards = z.array(
-  z.object({
-    intent_id: z.uuid(),
-    amount: z.union([z.literal(1), z.literal(25)]),
-    city_id: z.string().nullable(),
-    producer_id: z.string().nullable(),
-  }),
+  z
+    .object({
+      intent_id: z.uuid(),
+      amount: z.union([z.literal(1), z.literal(25)]),
+      city_id: z.string().nullable(),
+      producer_id: z.string().nullable(),
+    })
+    .or(
+      z.object({
+        intent_id: z.uuid(),
+        amount: z.literal(120),
+        city_id: z.null(),
+        producer_id: z.null(),
+        reward_day: z.iso.date(),
+      }),
+    ),
 );
 let cached: {
   until: number;
@@ -164,9 +178,28 @@ export const registerRewards = (app: App) => {
     },
   );
   app.get(
+    "/v1/rewards/usage",
+    {
+      schema: {
+        response: {
+          200: z.object({
+            regular: z.number().int().min(0).max(4),
+            boost: z.number().int().min(0).max(2),
+          }),
+          ...errors,
+        },
+      },
+    },
+    async (request) => {
+      const session = await requireSession(app, request);
+      return rewardUsage(app.db, session.userID);
+    },
+  );
+  app.get(
     "/v1/rewards/device",
     {
       schema: {
+        querystring: z.object({ energy_boost: z.literal("true").optional() }),
         response: {
           200: deviceRewards,
           ...errors,
@@ -178,10 +211,11 @@ export const registerRewards = (app: App) => {
       const device = readDevice(request);
       if (!device) throw new ApiError("validation");
       const rows =
-        await app.db`select r.intent_id, r.amount, i.city_id, i.producer_id
+        await app.db`select r.intent_id, r.amount, i.city_id, i.producer_id, r.reward_day
         from ad_rewards r join ad_intents i on i.id=r.intent_id
         where r.user_id=${session.userID} and i.delivery_device_id=${device.id}
-          and r.redeemed_at is null order by r.granted_at limit 100`;
+          and (${request.query.energy_boost === "true"} or i.reward_kind<>'energy_boost')
+          and r.redeemed_at is null order by r.granted_at, r.intent_id limit 100`;
       return deviceRewards.parse(rows);
     },
   );

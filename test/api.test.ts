@@ -1001,7 +1001,9 @@ test("leaderboard uses stable localized guest identities and unique public profi
   const requestID = randomUUID();
   const create = async (id: string, language: string) => {
     const response = await app.inject({
-      method: "POST", url: "/v1/auth/guest", headers: { "accept-language": language },
+      method: "POST",
+      url: "/v1/auth/guest",
+      headers: { "accept-language": language },
       payload: { request_id: id },
     });
     assert.equal(response.statusCode, 200, response.body);
@@ -1018,17 +1020,94 @@ test("leaderboard uses stable localized guest identities and unique public profi
   assert.match((await ranking(player)).json().me.name, /^Oyuncu\d+$/);
   assert.match((await ranking(other)).json().me.name, /^Player\d+$/);
   const edit = (login: Login, name: string, avatar: number) =>
-    app.inject({ method: "PUT", url: "/v1/ranking/profile", headers: headers(login), payload: { name, avatar } });
+    app.inject({
+      method: "PUT",
+      url: "/v1/ranking/profile",
+      headers: headers(login),
+      payload: { name, avatar },
+    });
   assert.equal((await edit(player, "KışUstası", 8)).statusCode, 200);
   assert.equal((await edit(other, "KIŞUSTASI", 0)).statusCode, 409);
-  const save = { ...fixture(), xp: 20, rankingOrders: { normal: 40, support: 3 } };
+  const save = {
+    ...fixture(),
+    xp: 20,
+    rankingOrders: { normal: 40, support: 3 },
+  };
   const receipt = randomUUID();
   assert.equal((await write(player, 0, receipt, save)).statusCode, 200);
   assert.equal((await write(player, 0, receipt, save)).statusCode, 200);
   const board = (await ranking(player, "?near=me")).json();
   assert.equal(board.me.avatar, 8);
   assert.equal(board.me.name, "KışUstası");
-  assert.deepEqual(board.me.score, { normal: 10, support: 0.75, levels: 100, towns: 0, total: 110.75 });
+  assert.deepEqual(board.me.score, {
+    normal: 10,
+    support: 0.75,
+    levels: 100,
+    towns: 0,
+    total: 110.75,
+  });
   assert.equal(board.players[0].id, board.me.id);
   assert.equal("user_id" in board.me, false);
+});
+
+test("boost reserves two slots separately and delivers only to opted-in clients", async () => {
+  const login = await guest();
+  const deviceHeaders = {
+    ...headers(login),
+    "x-masterland-device-id": randomUUID(),
+    "x-masterland-device-os": "ios",
+  };
+  const prepareBoost = () =>
+    app.inject({
+      method: "POST",
+      url: "/v1/rewards/prepare",
+      headers: deviceHeaders,
+      payload: {
+        request_id: randomUUID(),
+        local_delivery: true,
+        energy_boost: true,
+      },
+    });
+  const abandoned = await prepareBoost();
+  assert.equal(abandoned.statusCode, 200, abandoned.body);
+  const releasedID = String(abandoned.json().intent_id);
+  const cancelled = await app.inject({
+    method: "POST",
+    url: `/v1/rewards/${releasedID}/cancel`,
+    headers: deviceHeaders,
+  });
+  assert.deepEqual(cancelled.json(), { cancelled: true });
+  const attempts = await Promise.all(Array.from({ length: 3 }, prepareBoost));
+  const ready = attempts.flatMap((response) => {
+    assert.equal(response.statusCode, 200, response.body);
+    const result = response.json();
+    if (result.kind === "daily_limit") {
+      assert.deepEqual(result, { kind: "daily_limit", used: 2 });
+      return [];
+    }
+    assert.equal(result.amount, 120);
+    return [String(result.intent_id)];
+  });
+  assert.equal(ready.length, 2);
+  const usage = () =>
+    app.inject({ url: "/v1/rewards/usage", headers: deviceHeaders });
+  const list = (query = "") =>
+    app.inject({ url: `/v1/rewards/device${query}`, headers: deviceHeaders });
+  assert.deepEqual((await usage()).json(), { regular: 0, boost: 0 });
+  assert.deepEqual((await list("?energy_boost=true")).json(), []);
+  for (const id of ready) {
+    assert.equal(await grant(login.user.id, id, "producer"), "invalid_intent");
+    assert.equal(await grant(login.user.id, id), "granted");
+    assert.equal(await grant(login.user.id, id), "duplicate");
+  }
+  assert.equal(await grant(login.user.id, releasedID), "daily_limit");
+  assert.deepEqual((await list()).json(), []);
+  const delivery = (await list("?energy_boost=true")).json();
+  assert.equal(delivery.length, 2);
+  assert.equal(delivery[0].amount, 120);
+  assert.match(delivery[0].reward_day, /^\d{4}-\d{2}-\d{2}$/);
+  for (let count = 0; count < 4; count++) {
+    assert.equal(await grant(login.user.id, await prepare(login)), "granted");
+  }
+  assert.deepEqual((await usage()).json(), { regular: 4, boost: 2 });
 });

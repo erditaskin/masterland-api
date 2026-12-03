@@ -13,8 +13,26 @@ export const prepareSchema = z
     request_id: z.uuid(),
     target: targetSchema.optional(),
     local_delivery: z.literal(true).optional(),
+    energy_boost: z.literal(true).optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (input) => !input.energy_boost || (input.local_delivery && !input.target),
+  );
+
+export const rewardUsage = async (
+  tx: Executor,
+  owner: string,
+  day?: string,
+) => {
+  const [row] = await tx`select
+    count(*) filter (where i.reward_kind <> 'energy_boost')::int as regular,
+    count(*) filter (where i.reward_kind = 'energy_boost')::int as boost
+    from ad_rewards r join ad_intents i on i.id=r.intent_id
+    where r.user_id=${owner} and r.reward_day=coalesce(${day ?? null},to_char(now() at time zone 'UTC','YYYY-MM-DD'))`;
+  return { regular: Number(row?.regular ?? 0), boost: Number(row?.boost ?? 0) };
+};
+
 export const prepareAd = async (
   tx: Executor,
   session: Session,
@@ -24,7 +42,14 @@ export const prepareAd = async (
   await ownerLock(tx, session.userID);
   if (input.local_delivery && !deviceID) throw new ApiError("validation");
   const deliveryDevice = input.local_delivery ? deviceID! : null;
-  const kind = input.target ? "producer" : "energy";
+  const kind = input.energy_boost
+    ? "energy_boost"
+    : input.target
+      ? "producer"
+      : "energy";
+  const boost = kind === "energy_boost";
+  const limit: 2 | 4 = boost ? 2 : 4;
+  const amount: 1 | 25 | 120 = boost ? 120 : kind === "producer" ? 1 : 25;
   if (
     input.target &&
     producerCities.get(input.target.producer_id) !== input.target.city_id
@@ -42,9 +67,8 @@ export const prepareAd = async (
     )
       throw new ApiError("validation");
   }
-  const [count] =
-    await tx`select count(*)::int as used from ad_rewards where user_id=${session.userID} and reward_day=to_char(now() at time zone 'UTC','YYYY-MM-DD')`;
-  const used = Number(count?.used ?? 0);
+  const usage = await rewardUsage(tx, session.userID);
+  const used = boost ? usage.boost : usage.regular;
   const [previous] =
     await tx`select * from ad_intents where user_id=${session.userID} and request_id=${input.request_id}`;
   if (previous) {
@@ -64,19 +88,21 @@ export const prepareAd = async (
       new Date(previous.expires_at).getTime() <= Date.now()
     )
       throw new ApiError("conflict");
+    if (used >= limit) return { kind: "daily_limit" as const, used: limit };
     return {
       kind: "ready" as const,
       intent_id: String(previous.id),
       used,
-      amount: kind === "producer" ? (1 as const) : (25 as const),
+      amount,
     };
   }
   // Reserve distinct intents across devices rather than sharing an existing pending intent.
   const [reserved] =
     await tx`select count(*)::int as count from ad_intents i where user_id=${session.userID} and expires_at>now() and cancelled_at is null
+    and (i.reward_kind='energy_boost')=${boost}
     and not exists (select 1 from ad_rewards r where r.intent_id=i.id)`;
-  if (used + Number(reserved?.count ?? 0) >= 4)
-    return { kind: "daily_limit" as const, used: 4 as const };
+  if (used + Number(reserved?.count ?? 0) >= limit)
+    return { kind: "daily_limit" as const, used: limit };
   const [row] =
     await tx`insert into ad_intents (user_id,session_id,request_id,reward_kind,city_id,producer_id,delivery_device_id,expires_at)
     values (${session.userID},${session.id},${input.request_id},${kind},${input.target?.city_id ?? null},${input.target?.producer_id ?? null},${deliveryDevice},now()+interval '15 minutes') returning id`;
@@ -85,7 +111,7 @@ export const prepareAd = async (
     kind: "ready" as const,
     intent_id: String(row.id),
     used,
-    amount: kind === "producer" ? (1 as const) : (25 as const),
+    amount,
   };
 };
 export const recordReward = async (tx: Executor, reward: AdmobReward) => {
@@ -101,19 +127,21 @@ export const recordReward = async (tx: Executor, reward: AdmobReward) => {
     await tx`select * from ad_intents where id=${reward.intentID} and user_id=${reward.userID}`;
   if (
     !intent ||
-    intent.reward_kind !== reward.kind ||
+    (intent.reward_kind === "energy_boost" ? "energy" : intent.reward_kind) !==
+      reward.kind ||
     reward.timestamp < new Date(intent.created_at).getTime() - 300000 ||
     reward.timestamp > new Date(intent.expires_at).getTime() + 300000
   )
     return "invalid_intent";
   const day = new Date(reward.timestamp).toISOString().slice(0, 10);
-  const [count] =
-    await tx`select count(*)::int as used from ad_rewards where user_id=${reward.userID} and reward_day=${day}`;
-  if (Number(count?.used ?? 0) >= 4) return "daily_limit";
+  const boost = intent.reward_kind === "energy_boost";
+  const usage = await rewardUsage(tx, reward.userID, day);
+  if (boost ? usage.boost >= 2 : usage.regular >= 4) return "daily_limit";
+  const amount = boost ? 120 : reward.kind === "producer" ? 1 : 25;
   // A transaction collision across owners cannot abort a legitimate parallel callback.
   const inserted =
     await tx`insert into ad_rewards (transaction_id,intent_id,user_id,reward_day,amount)
-    values (${reward.transactionID},${reward.intentID},${reward.userID},${day},${reward.kind === "producer" ? 1 : 25}) on conflict do nothing returning intent_id`;
+    values (${reward.transactionID},${reward.intentID},${reward.userID},${day},${amount}) on conflict do nothing returning intent_id`;
   return inserted.length ? "granted" : "duplicate";
 };
 export const redeemReward = async (

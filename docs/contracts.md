@@ -72,3 +72,9 @@ Yeni mobil sürümler `prepare` isteğinde `local_delivery: true` gönderir. İm
 `PUT /v1/ranking/profile` aynı oturuma ait görünen adı ve 0–8 arası avatar seçimini günceller. Kullanıcı adları normalleştirilir ve veritabanında benzersizdir. Otomatik adlar ilk profil isteğinin Accept-Language tercihinden türetilir. Eski profiller ilk doğrulanmış oturum veya sıralama isteğinde eklenir.
 
 Puanlar kabul edilmiş bulut kaydından hesaplanır. Sipariş kümülatifleri dörtte bir puan birimindedir. Genel seviye başına 100 ve açılan ek şehir başına 320 puan yerel denge değerleridir. Eski kayıtlar sipariş geçmişi olmadan da okunur. Bu sözleşme çevrimdışı istemcinin gerçekleştirdiği her eylemi sunucuda yeniden yürütmez.
+
+### 3× enerji dolumu
+
+Cihaz teslimi kullanan istemci `POST /v1/rewards/prepare` isteğine `energy_boost: true` ekler. Bu intent mevcut enerji reklam biriminin Google imzalı callback'iyle doğrulanır. Ödül türünü intent belirler. UTC günündeki iki boost hakkı, enerji ve üreticinin ortak dört hakkından ayrıdır. `GET /v1/rewards/usage` iki doğrulanmış kullanım sayısını döndürür.
+
+`GET /v1/rewards/device?energy_boost=true` boost ödüllerini `amount: 120` dakika ve imzalı olayın UTC günü `reward_day` ile teslim eder. İstemci her benzersiz ödül için etkin 3× dolum süresine iki saat ekler. Eski istemcilerin sorgusu yalnız bildikleri ödül türlerini alır.
